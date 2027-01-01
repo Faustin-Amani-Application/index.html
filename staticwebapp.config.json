@@ -1,0 +1,14 @@
+{
+  "routes": [
+    {
+      "route": "/api/tasks",
+      "methods": ["GET"],
+      "allowedRoles": ["authenticated"]
+    },
+    {
+      "route": "/api/tasks/*",
+      "methods": ["PATCH"],
+      "allowedRoles": ["editor"]
+    }
+  ]
+}
