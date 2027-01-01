@@ -1,0 +1,10 @@
+{
+  "name": "reset-tasks-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@azure/functions": "^4.7.2",
+    "@azure/data-tables": "^13.3.0"
+  }
+}
