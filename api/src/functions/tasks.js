@@ -52,8 +52,6 @@ app.http("getTaskStatuses", {
   authLevel: "anonymous",
   route: "tasks",
   handler: async (request) => {
-    const access = authorize(request);
-    if (access.status) return { status: access.status };
 
     const table = getTableClient();
     const statuses = [];
