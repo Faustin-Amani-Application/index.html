@@ -1,7 +1,6 @@
 import { app } from "@azure/functions";
-import { TableClient, TableServiceClient } from "@azure/data-tables";
+import { getTableClient } from "../storage.js";
 
-const tableName = "closeoutmonitoringdata";
 const partitionKey = "reset-task-status-v1";
 const allowedStatuses = new Set([
   "planifie",
@@ -14,25 +13,6 @@ const allowedStatuses = new Set([
   "complet",
   "annule"
 ]);
-
-let tableClientPromise;
-
-function getTableClient() {
-  const connectionString = process.env.TABLES_CONNECTION_STRING;
-  if (!connectionString) throw new Error("TABLES_CONNECTION_STRING is not configured");
-  if (!tableClientPromise) {
-    const initialization = async () => {
-      const tables = TableServiceClient.fromConnectionString(connectionString);
-      await tables.createTable(tableName);
-      return TableClient.fromConnectionString(connectionString, tableName);
-    };
-    tableClientPromise = initialization().catch((error) => {
-      tableClientPromise = undefined;
-      throw error;
-    });
-  }
-  return tableClientPromise;
-}
 
 function isValidTask(task) {
   return (

@@ -6,6 +6,10 @@
     {
       "route": "/api/tasks*",
       "allowedRoles": ["anonymous"]
+    },
+    {
+      "route": "/api/state",
+      "allowedRoles": ["anonymous"]
     }
   ]
 }
