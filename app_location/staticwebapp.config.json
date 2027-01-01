@@ -1,5 +1,11 @@
 {
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff"
-  }
+  },
+  "routes": [
+    {
+      "route": "/api/tasks*",
+      "allowedRoles": ["authenticated", "member", "admin"]
+    }
+  ]
 }
