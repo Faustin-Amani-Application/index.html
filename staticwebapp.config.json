@@ -2,11 +2,11 @@
   "routes": [
     {
       "route": "/api/tasks",
-      "allowedRoles": ["authenticated"]
+      "allowedRoles": ["anonymous"]
     },
     {
       "route": "/api/tasks/*",
-      "allowedRoles": ["authenticated"]
+      "allowedRoles": ["anonymous"]
     }
   ]
 }

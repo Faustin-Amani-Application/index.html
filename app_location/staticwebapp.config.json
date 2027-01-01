@@ -5,7 +5,7 @@
   "routes": [
     {
       "route": "/api/tasks*",
-      "allowedRoles": ["authenticated", "member", "admin"]
+      "allowedRoles": ["anonymous"]
     }
   ]
 }

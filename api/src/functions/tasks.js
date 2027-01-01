@@ -1,50 +1,62 @@
 import { app } from "@azure/functions";
-import { TableClient } from "@azure/data-tables";
+import { TableClient, TableServiceClient } from "@azure/data-tables";
 
 const tableName = "closeoutmonitoringdata";
 const partitionKey = "reset-task-status-v1";
 const allowedStatuses = new Set([
   "planifie",
   "en_cours",
+  "en_bonne_voie",
+  "approbation_attente",
   "en_retard",
+  "anticipe",
   "cloture",
   "complet",
   "annule"
 ]);
 
-function getPrincipal(request) {
-  const encoded = request.headers.get("x-ms-client-principal");
-  if (!encoded) return null;
-  try {
-    return JSON.parse(Buffer.from(encoded, "base64").toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-
-function authorize(request, editorOnly = false) {
-  const principal = getPrincipal(request);
-  const roles = principal?.userRoles ?? [];
-  if (!roles.includes("authenticated")) return { status: 401 };
-
-  if (editorOnly) {
-    const allowedEditors = new Set(
-      (process.env.EDITOR_EMAILS ?? "")
-        .split(",")
-        .map((email) => email.trim().toLowerCase())
-        .filter(Boolean)
-    );
-    const email = (principal.userDetails ?? "").trim().toLowerCase();
-    if (!email || !allowedEditors.has(email)) return { status: 403 };
-  }
-
-  return { principal };
-}
+let tableClientPromise;
 
 function getTableClient() {
   const connectionString = process.env.TABLES_CONNECTION_STRING;
   if (!connectionString) throw new Error("TABLES_CONNECTION_STRING is not configured");
-  return TableClient.fromConnectionString(connectionString, tableName);
+  if (!tableClientPromise) {
+    const initialization = async () => {
+      const tables = TableServiceClient.fromConnectionString(connectionString);
+      await tables.createTable(tableName);
+      return TableClient.fromConnectionString(connectionString, tableName);
+    };
+    tableClientPromise = initialization().catch((error) => {
+      tableClientPromise = undefined;
+      throw error;
+    });
+  }
+  return tableClientPromise;
+}
+
+function isValidTask(task) {
+  return (
+    task &&
+    typeof task === "object" &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(task.id ?? "") &&
+    allowedStatuses.has(task.status) &&
+    typeof task.progress === "number" &&
+    Number.isFinite(task.progress) &&
+    task.progress >= 0 &&
+    task.progress <= 100 &&
+    typeof task.archived === "boolean"
+  );
+}
+
+function taskEntity(entity) {
+  return {
+    id: entity.rowKey,
+    status: entity.status,
+    progress: entity.progress ?? 0,
+    archived: entity.archived ?? false,
+    updatedAt: entity.updatedAt,
+    updatedBy: entity.updatedBy
+  };
 }
 
 app.http("getTaskStatuses", {
@@ -52,21 +64,46 @@ app.http("getTaskStatuses", {
   authLevel: "anonymous",
   route: "tasks",
   handler: async (request) => {
-
-    const table = getTableClient();
+    const table = await getTableClient();
     const statuses = [];
     for await (const entity of table.listEntities({
       queryOptions: { filter: `PartitionKey eq '${partitionKey}'` }
     })) {
-      statuses.push({
-        id: entity.rowKey,
-        status: entity.status,
-        archived: entity.archived ?? false,
-        updatedAt: entity.updatedAt,
-        updatedBy: entity.updatedBy
-      });
+      statuses.push(taskEntity(entity));
     }
     return { jsonBody: statuses };
+  }
+});
+
+app.http("saveTaskStatuses", {
+  methods: ["PUT"],
+  authLevel: "anonymous",
+  route: "tasks",
+  handler: async (request) => {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return { status: 400, jsonBody: { error: "Corps JSON invalide" } };
+    }
+    if (!Array.isArray(body?.tasks) || body.tasks.length > 1000 || !body.tasks.every(isValidTask)) {
+      return { status: 400, jsonBody: { error: "Liste de statuts invalide" } };
+    }
+
+    const table = await getTableClient();
+    const now = new Date().toISOString();
+    await Promise.all(body.tasks.map((task) =>
+      table.upsertEntity({
+        partitionKey,
+        rowKey: task.id,
+        status: task.status,
+        progress: task.progress,
+        archived: task.archived,
+        updatedAt: now,
+        updatedBy: "anonymous"
+      }, "Replace")
+    ));
+    return { jsonBody: { saved: body.tasks.length, updatedAt: now } };
   }
 });
 
@@ -75,9 +112,6 @@ app.http("updateTaskStatus", {
   authLevel: "anonymous",
   route: "tasks/{id}",
   handler: async (request, context) => {
-    const access = authorize(request, true);
-    if (access.status) return { status: access.status };
-
     const id = request.params.id;
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(id ?? "")) {
       return { status: 400, jsonBody: { error: "Identifiant de tâche invalide" } };
@@ -89,50 +123,29 @@ app.http("updateTaskStatus", {
     } catch {
       return { status: 400, jsonBody: { error: "Corps JSON invalide" } };
     }
-    if (!body || typeof body !== "object" || !allowedStatuses.has(body.status)) {
-      return { status: 400, jsonBody: { error: "Statut invalide" } };
-    }
-    if (body.archived !== undefined && typeof body.archived !== "boolean") {
-      return { status: 400, jsonBody: { error: "Valeur archived invalide" } };
+    if (!isValidTask({ id, ...body, progress: body?.progress ?? 0, archived: body?.archived ?? false })) {
+      return { status: 400, jsonBody: { error: "Statut ou avancement invalide" } };
     }
 
-    const table = getTableClient();
+    const table = await getTableClient();
     const now = new Date().toISOString();
-    const updatedBy = access.principal.userDetails || access.principal.userId;
-    let current;
-    try {
-      current = await table.getEntity(partitionKey, id);
-    } catch (error) {
-      if (error.statusCode !== 404) throw error;
-    }
-
     const updated = {
       partitionKey,
       rowKey: id,
       status: body.status,
-      archived: body.archived ?? current?.archived ?? false,
+      progress: body.progress ?? 0,
+      archived: body.archived ?? false,
       updatedAt: now,
-      updatedBy
+      updatedBy: "anonymous"
     };
 
     try {
-      if (current) {
-        await table.updateEntity(
-          { ...current, ...updated },
-          "Merge",
-          { etag: current.etag, matchConditions: "IfNotModified" }
-        );
-      } else {
-        await table.createEntity(updated);
-      }
+      await table.upsertEntity(updated, "Replace");
     } catch (error) {
-      if (error.statusCode === 409 || error.statusCode === 412) {
-        return { status: 409, jsonBody: { error: "La tâche a été modifiée par un autre utilisateur; rechargez les données." } };
-      }
       context.error("Échec de l'enregistrement du statut", error);
       throw error;
     }
 
-    return { jsonBody: { id, ...updated } };
+    return { jsonBody: taskEntity({ rowKey: id, ...updated }) };
   }
 });
