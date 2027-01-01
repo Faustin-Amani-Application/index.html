@@ -1,8 +1,8 @@
 import { app } from "@azure/functions";
 import { TableClient } from "@azure/data-tables";
 
-const tableName = "Tasks";
-const partitionKey = "tasks";
+const tableName = "closeoutmonitoringdata";
+const partitionKey = "reset-task-status-v1";
 const allowedStatuses = new Set([
   "planifie",
   "en_cours",
