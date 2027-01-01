@@ -26,7 +26,18 @@ function authorize(request, editorOnly = false) {
   const principal = getPrincipal(request);
   const roles = principal?.userRoles ?? [];
   if (!roles.includes("authenticated")) return { status: 401 };
-  if (editorOnly && !roles.includes("editor")) return { status: 403 };
+
+  if (editorOnly) {
+    const allowedEditors = new Set(
+      (process.env.EDITOR_EMAILS ?? "")
+        .split(",")
+        .map((email) => email.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const email = (principal.userDetails ?? "").trim().toLowerCase();
+    if (!email || !allowedEditors.has(email)) return { status: 403 };
+  }
+
   return { principal };
 }
 
