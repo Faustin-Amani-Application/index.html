@@ -8,7 +8,7 @@
     {
       "route": "/api/tasks/*",
       "methods": ["PATCH"],
-      "allowedRoles": ["editor"]
+      "allowedRoles": ["authenticated"]
     }
   ]
 }
