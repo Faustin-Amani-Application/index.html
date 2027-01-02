@@ -11,6 +11,10 @@
     {
       "route": "/api/state",
       "allowedRoles": ["anonymous"]
+    },
+    {
+      "route": "/api/closeout-state",
+      "allowedRoles": ["anonymous"]
     }
   ]
 }
